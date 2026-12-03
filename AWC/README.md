@@ -16,37 +16,18 @@ flowchart LR
 
 ### AWS
 
-[AWS prerequisites setup](AWS_Prerequisites_setup/) uses Terraform to prepare AWS networking, DNS, storage, IAM, and optional administration resources. See its README for configuration and deployment instructions.
+[AWS prerequisites setup](https://github.com/kuldeepsahu1105/terraform-cldr-csk-prereqs-deployer/tree/main) uses Terraform to prepare AWS networking, DNS, storage, IAM, and optional administration resources. See its README for configuration and deployment instructions.
 
 ### Azure
 
-[Azure prerequisites setup](Azure_Prerequisites_setup/) uses Terraform to prepare Azure networking, identity, and optional storage and administration resources. See its README for configuration and deployment instructions.
+[Azure prerequisites setup](https://github.com/kuldeepsahu1105/terraform-cldr-csk-prereqs-azure-deployer/tree/main) uses Terraform to prepare Azure networking, identity, and optional storage and administration resources. See its README for configuration and deployment instructions.
 
 ### Google Cloud
 
-[GCP prerequisites setup](GCP_Prerequisites_setup/) uses Terraform to prepare Google Cloud networking, service accounts, and optional storage and administration resources. See its README for configuration and deployment instructions.
+[GCP prerequisites setup](https://github.com/kuldeepsahu1105/terraform-cldr-csk-prereqs-gcp-deployer/tree/main) uses Terraform to prepare Google Cloud networking, service accounts, and optional storage and administration resources. See its README for configuration and deployment instructions.
 
-## Initialize the submodules
+## Access and setup
 
-These are private repositories. Configure GitHub credentials with access to all three before cloning or initializing them.
+These links open the latest `main` branch of each private repository. GitHub access to the relevant repository is required.
 
-For a new clone, initialize the submodules during cloning:
-
-```bash
-git clone --recurse-submodules https://github.com/cloudera/PSEAutomation.git
-cd PSEAutomation
-```
-
-For an existing clone, run this from the `PSEAutomation` repository root:
-
-```bash
-git submodule update --init --recursive
-```
-
-The directories under `AWC/` will then contain the respective repository files. Verify their checked-out commits with:
-
-```bash
-git submodule status
-```
-
-Each submodule is pinned to a specific commit; the initialization command checks out those recorded commits rather than the latest branch tips. Review its README, cloud permissions, configuration, Terraform plan, costs, and credential-handling guidance before provisioning.
+To work locally, clone the chosen repository using its GitHub URL. Review its README, cloud permissions, configuration, Terraform plan, costs, and credential-handling guidance before provisioning.
