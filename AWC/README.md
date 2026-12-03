@@ -40,7 +40,7 @@ flowchart LR
 
 ### AWS
 
-[AWS prerequisites setup](https://github.com/kuldeepsahu1105/terraform-cldr-csk-prereqs-deployer/tree/main) uses Terraform to prepare AWS networking, DNS, storage, IAM, and optional administration resources. See its README for configuration and deployment instructions.
+[terraform-cldr-csk-prereqs-aws-deployer](https://github.com/kuldeepsahu1105/terraform-cldr-csk-prereqs-aws-deployer/tree/main) uses Terraform to prepare AWS networking, DNS, storage, IAM, and optional administration resources. See its README for configuration and deployment instructions.
 
 ### Azure
 
