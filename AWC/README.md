@@ -28,10 +28,25 @@ flowchart LR
 
 ## Initialize the submodules
 
-These are private repositories; GitHub credentials with access to all three are required.
+These are private repositories. Configure GitHub credentials with access to all three before cloning or initializing them.
+
+For a new clone, initialize the submodules during cloning:
+
+```bash
+git clone --recurse-submodules https://github.com/cloudera/PSEAutomation.git
+cd PSEAutomation
+```
+
+For an existing clone, run this from the `PSEAutomation` repository root:
 
 ```bash
 git submodule update --init --recursive
 ```
 
-Each submodule is pinned to a specific commit. Review its README, cloud permissions, configuration, Terraform plan, costs, and credential-handling guidance before provisioning.
+The directories under `AWC/` will then contain the respective repository files. Verify their checked-out commits with:
+
+```bash
+git submodule status
+```
+
+Each submodule is pinned to a specific commit; the initialization command checks out those recorded commits rather than the latest branch tips. Review its README, cloud permissions, configuration, Terraform plan, costs, and credential-handling guidance before provisioning.
