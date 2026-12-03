@@ -2,7 +2,7 @@
 
 [Cloudera Anywhere Cloud](https://www.cloudera.com/products/anywhere-cloud.html) is a modular hybrid data and AI platform designed to run across public clouds, private data centers, and other environments. The projects below prepare cloud infrastructure for Cloudera CSK and related deployment workflows; they do not install Anywhere Cloud itself.
 
-[View the Cloudera Anywhere Cloud product image and overview](https://www.cloudera.com/products/anywhere-cloud.html).
+![Cloudera Anywhere Cloud: hybrid by default, modular by design, sovereign by deployment](cloudera-anywhere-cloud.png)
 
 ```mermaid
 flowchart LR
