@@ -1,0 +1,9 @@
+[submodule "AWC/AWS_Prerequisites_setup"]
+	path = AWC/AWS_Prerequisites_setup
+	url = https://github.com/kuldeepsahu1105/terraform-cldr-csk-prereqs-deployer.git
+[submodule "AWC/Azure_Prerequisites_setup"]
+	path = AWC/Azure_Prerequisites_setup
+	url = https://github.com/kuldeepsahu1105/terraform-cldr-csk-prereqs-azure-deployer.git
+[submodule "AWC/GCP_Prerequisites_setup"]
+	path = AWC/GCP_Prerequisites_setup
+	url = https://github.com/kuldeepsahu1105/terraform-cldr-csk-prereqs-gcp-deployer.git
