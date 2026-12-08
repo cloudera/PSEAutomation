@@ -70,6 +70,7 @@ pipeline {
                                     string(name: 'BUILD_BRANCH', value: "${params.AWS_BUILD_BRANCH}"),
                                     string(name: 'PRIMARY_TAG', value: env.CANDIDATE_TAG),
                                     string(name: 'PROMOTE_SOURCE_TAG', value: ''),
+                                    booleanParam(name: 'ARCHIVE_TEST_IMAGE', value: true),
                                     string(name: 'TF_QS_VER', value: 'main'),
                                     booleanParam(name: 'PUSH_SECONDARY_TAG', value: false),
                                     booleanParam(name: 'MULTI_PLATFORM_BUILD', value: false),
@@ -77,6 +78,7 @@ pipeline {
                                 ],
                                 propagate: false
                             env.AWS_BUILD_OK = (result.result == 'SUCCESS').toString()
+                            env.AWS_IMAGE_BUILD_NUMBER = result.number.toString()
                             echo "AWS candidate build: ${result.result}"
                         }
                     }
@@ -88,6 +90,7 @@ pipeline {
                                     string(name: 'BUILD_BRANCH', value: "${params.AZURE_BUILD_BRANCH}"),
                                     string(name: 'PRIMARY_TAG', value: env.CANDIDATE_TAG),
                                     string(name: 'PROMOTE_SOURCE_TAG', value: ''),
+                                    booleanParam(name: 'ARCHIVE_TEST_IMAGE', value: true),
                                     string(name: 'TF_QS_VER', value: 'main'),
                                     booleanParam(name: 'PUSH_SECONDARY_TAG', value: false),
                                     booleanParam(name: 'MULTI_PLATFORM_BUILD', value: false),
@@ -95,6 +98,7 @@ pipeline {
                                 ],
                                 propagate: false
                             env.AZURE_BUILD_OK = (result.result == 'SUCCESS').toString()
+                            env.AZURE_IMAGE_BUILD_NUMBER = result.number.toString()
                             echo "Azure candidate build: ${result.result}"
                         }
                     }
@@ -154,6 +158,8 @@ pipeline {
                         string(name: 'DATALAKE_VERSION', value: "${params.DATALAKE_VERSION}"),
                         string(name: 'ACTION', value: 'provision'),  // Set action for deploy
                         string(name: 'IMAGE_TAG', value: env.CANDIDATE_TAG),
+                        string(name: 'IMAGE_ARTIFACT_JOB', value: BUILD_JOB_AWS),
+                        string(name: 'IMAGE_ARTIFACT_BUILD', value: env.AWS_IMAGE_BUILD_NUMBER ?: ''),
                         booleanParam(name: 'BUILD_LOCAL_IMAGE', value: false),
                         string(name: 'IMAGE_BUILD_BRANCH', value: "${params.AWS_BUILD_BRANCH}"),
                         string(name: 'IMAGE_BUILD_TF_QS_VER', value: 'main')
@@ -200,6 +206,8 @@ pipeline {
                         string(name: 'DATALAKE_VERSION', value: "${params.DATALAKE_VERSION}"),
                         string(name: 'ACTION', value: 'provision'),  // Set action for deploy
                         string(name: 'IMAGE_TAG', value: env.CANDIDATE_TAG),
+                        string(name: 'IMAGE_ARTIFACT_JOB', value: BUILD_JOB_AZURE),
+                        string(name: 'IMAGE_ARTIFACT_BUILD', value: env.AZURE_IMAGE_BUILD_NUMBER ?: ''),
                         booleanParam(name: 'BUILD_LOCAL_IMAGE', value: false),
                         string(name: 'IMAGE_BUILD_BRANCH', value: "${params.AZURE_BUILD_BRANCH}"),
                         string(name: 'IMAGE_BUILD_TF_QS_VER', value: 'main')
@@ -317,6 +325,8 @@ pipeline {
                         string(name: 'DATALAKE_VERSION', value: "${params.DATALAKE_VERSION}"),
                         string(name: 'ACTION', value: 'destroy'),  // Set action for deploy
                         string(name: 'IMAGE_TAG', value: env.CANDIDATE_TAG),
+                        string(name: 'IMAGE_ARTIFACT_JOB', value: BUILD_JOB_AWS),
+                        string(name: 'IMAGE_ARTIFACT_BUILD', value: env.AWS_IMAGE_BUILD_NUMBER ?: ''),
                         booleanParam(name: 'BUILD_LOCAL_IMAGE', value: false),
                         string(name: 'IMAGE_BUILD_BRANCH', value: "${params.AWS_BUILD_BRANCH}"),
                         string(name: 'IMAGE_BUILD_TF_QS_VER', value: 'main')
@@ -363,6 +373,8 @@ pipeline {
                         string(name: 'DATALAKE_VERSION', value: "${params.DATALAKE_VERSION}"),
                         string(name: 'ACTION', value: 'destroy'),  // Set action for deploy
                         string(name: 'IMAGE_TAG', value: env.CANDIDATE_TAG),
+                        string(name: 'IMAGE_ARTIFACT_JOB', value: BUILD_JOB_AZURE),
+                        string(name: 'IMAGE_ARTIFACT_BUILD', value: env.AZURE_IMAGE_BUILD_NUMBER ?: ''),
                         booleanParam(name: 'BUILD_LOCAL_IMAGE', value: false),
                         string(name: 'IMAGE_BUILD_BRANCH', value: "${params.AZURE_BUILD_BRANCH}"),
                         string(name: 'IMAGE_BUILD_TF_QS_VER', value: 'main')
@@ -440,6 +452,8 @@ pipeline {
                             def result = build job: BUILD_JOB_AWS, parameters: [
                                 string(name: 'PRIMARY_TAG', value: 'latest'),
                                 string(name: 'PROMOTE_SOURCE_TAG', value: env.CANDIDATE_TAG),
+                                string(name: 'PROMOTE_SOURCE_BUILD', value: env.AWS_IMAGE_BUILD_NUMBER),
+                                booleanParam(name: 'ARCHIVE_TEST_IMAGE', value: false),
                                 booleanParam(name: 'PUSH_SECONDARY_TAG', value: false),
                                 booleanParam(name: 'REFRESH_JENKINSFILE', value: false)
                             ], propagate: false
@@ -452,6 +466,8 @@ pipeline {
                             def result = build job: BUILD_JOB_AZURE, parameters: [
                                 string(name: 'PRIMARY_TAG', value: 'latest'),
                                 string(name: 'PROMOTE_SOURCE_TAG', value: env.CANDIDATE_TAG),
+                                string(name: 'PROMOTE_SOURCE_BUILD', value: env.AZURE_IMAGE_BUILD_NUMBER),
+                                booleanParam(name: 'ARCHIVE_TEST_IMAGE', value: false),
                                 booleanParam(name: 'PUSH_SECONDARY_TAG', value: false),
                                 booleanParam(name: 'REFRESH_JENKINSFILE', value: false)
                             ], propagate: false
@@ -509,7 +525,7 @@ pipeline {
                     <div style="font-family: Arial, sans-serif; padding: 20px; border: 2px solid #d4edda; background-color: #d4edda; color: #155724;">
                         <h2>✅ Verified image promotion succeeded</h2>
                         <p>The selected cloud images passed candidate build, provision and destroy, then were promoted to <strong>latest</strong>.</p>
-                        <p>Candidate tag: ${env.CANDIDATE_TAG ?: 'N/A'}</p>
+                        <p>Local test image tag: ${env.CANDIDATE_TAG ?: 'N/A'}</p>
                         <table style="width: 100%; border-collapse: collapse; margin-top: 20px;">
                             <tr><th>Cloud</th><th>Candidate build</th><th>Provision</th><th>Destroy</th><th>Promotion</th></tr>
                             ${results}
@@ -553,7 +569,7 @@ pipeline {
                     <div style="font-family: Arial, sans-serif; padding: 20px; border: 2px solid #f8d7da; background-color: #f8d7da; color: #721c24;">
                         <h2>❌ Candidate verification or image promotion failed</h2>
                         <p>A failed or unrun step prevents that cloud's candidate from being promoted. A successful cloud may still have been promoted independently.</p>
-                        <p>Candidate tag: ${env.CANDIDATE_TAG ?: 'N/A'}</p>
+                        <p>Local test image tag: ${env.CANDIDATE_TAG ?: 'N/A'}</p>
                         <table style="width: 100%; border-collapse: collapse; margin-top: 20px;">
                             <tr><th>Cloud</th><th>Candidate build</th><th>Provision</th><th>Destroy</th><th>Promotion</th></tr>
                             ${results}

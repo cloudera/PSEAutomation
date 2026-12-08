@@ -14,6 +14,8 @@ pipeline {
         booleanParam(name: 'REFRESH_JENKINSFILE', defaultValue: false, description: 'Reload changes from Jenkinsfile and exit.')
         string(name: 'PRIMARY_TAG', defaultValue: 'testmain', description: 'Primary tag (e.g. 2.4.1 or latest) for the Docker image')
         string(name: 'PROMOTE_SOURCE_TAG', defaultValue: '', description: 'If set, promote this existing registry tag to PRIMARY_TAG instead of building an image')
+        booleanParam(name: 'ARCHIVE_TEST_IMAGE', defaultValue: false, description: 'Build and archive a local test image without pushing it')
+        string(name: 'PROMOTE_SOURCE_BUILD', defaultValue: '', description: 'Build number containing the archived test image to promote')
         booleanParam(name: 'PUSH_SECONDARY_TAG', defaultValue: true, description: 'Push secondary tag for this Docker Image?')
         string(name: 'SECONDARY_TAG', defaultValue: new Date().format('yyyyMMdd') + '-${BUILD_NUMBER}', description: 'Secondary tag for the Docker image')
         choice(name: 'DELETE_WORKDIR', choices: ['false', 'true'], description: 'Delete the Work directory at the end of the job.')
@@ -23,12 +25,23 @@ pipeline {
     }
 
     options {
+        disableConcurrentBuilds()
         timeout(time: 6, unit: 'HOURS')
         timestamps()
         ansiColor('xterm')
     }
 
     stages {
+        stage('Validate image operation') {
+            steps {
+                script {
+                    if ((params.PROMOTE_SOURCE_BUILD?.trim() && !params.PROMOTE_SOURCE_TAG?.trim()) ||
+                        (params.ARCHIVE_TEST_IMAGE && params.PROMOTE_SOURCE_TAG?.trim())) {
+                        error('Select either an archived test build or a promotion with a source tag.')
+                    }
+                }
+            }
+        }
         stage('Checkout') {
             when { expression { return !params.PROMOTE_SOURCE_TAG?.trim() } }
             steps {
@@ -51,7 +64,7 @@ pipeline {
         }
 
         stage('Buildx Setup') {
-            when { expression { return params.MULTI_PLATFORM_BUILD && !params.PROMOTE_SOURCE_TAG?.trim() } }
+            when { expression { return params.MULTI_PLATFORM_BUILD && !params.PROMOTE_SOURCE_TAG?.trim() && !params.ARCHIVE_TEST_IMAGE } }
             steps {
                 script {
                     echo "Stage :: Buildx Setup"
@@ -74,6 +87,22 @@ pipeline {
                     def buildNumber = env.BUILD_NUMBER
                     def defaultSecondaryTag = "${buildDate}-${buildNumber}"
                     def secondaryTag = params.SECONDARY_TAG?.trim() ? params.SECONDARY_TAG : defaultSecondaryTag
+
+                    if (params.ARCHIVE_TEST_IMAGE) {
+                        if (params.MULTI_PLATFORM_BUILD || !(primaryTag ==~ /[\w][\w.-]{0,127}/)) {
+                            error('Archived test images require a valid PRIMARY_TAG and a single-platform build.')
+                        }
+                        dir(env.DOCKERFILE_DIR) {
+                            sh "docker build --platform linux/amd64 --no-cache --build-arg TF_QUICKSTART_VERSION=${params.TF_QS_VER} -t ${DOCKER_REGISTRY}/${IMAGE_NAME}:${primaryTag} ."
+                        }
+                        try {
+                            sh "docker save -o candidate-image.tar ${DOCKER_REGISTRY}/${IMAGE_NAME}:${primaryTag}"
+                            archiveArtifacts artifacts: 'candidate-image.tar', fingerprint: true
+                        } finally {
+                            sh 'rm -f candidate-image.tar'
+                        }
+                        return
+                    }
 
                     if (params.MULTI_PLATFORM_BUILD) {
                         echo "Multi-platform build enabled."
@@ -113,10 +142,29 @@ pipeline {
                     }
                     withEnv(["SOURCE_IMAGE=${env.DOCKER_REGISTRY}/${env.IMAGE_NAME}:${sourceTag}", "TARGET_IMAGE=${env.DOCKER_REGISTRY}/${env.IMAGE_NAME}:${targetTag}"]) {
                         withCredentials([usernamePassword(credentialsId: env.DOCKER_CREDENTIALS_ID, passwordVariable: 'DOCKER_PASSWORD', usernameVariable: 'DOCKER_USERNAME')]) {
-                            sh '''
-                                echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
-                                docker buildx imagetools create --tag "$TARGET_IMAGE" "$SOURCE_IMAGE"
-                            '''
+                            if (params.PROMOTE_SOURCE_BUILD?.trim()) {
+                                def sourceBuild = params.PROMOTE_SOURCE_BUILD.trim()
+                                if (!(sourceBuild ==~ /[1-9][0-9]*/)) {
+                                    error('PROMOTE_SOURCE_BUILD must be a positive build number.')
+                                }
+                                try {
+                                    copyArtifacts projectName: env.JOB_NAME, selector: specific(sourceBuild), filter: 'candidate-image.tar'
+                                    sh '''
+                                        docker load -i candidate-image.tar
+                                        docker image inspect "$SOURCE_IMAGE" >/dev/null
+                                        docker tag "$SOURCE_IMAGE" "$TARGET_IMAGE"
+                                        echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
+                                        docker push "$TARGET_IMAGE"
+                                    '''
+                                } finally {
+                                    sh 'rm -f candidate-image.tar'
+                                }
+                            } else {
+                                sh '''
+                                    echo "$DOCKER_PASSWORD" | docker login -u "$DOCKER_USERNAME" --password-stdin
+                                    docker buildx imagetools create --tag "$TARGET_IMAGE" "$SOURCE_IMAGE"
+                                '''
+                            }
                         }
                     }
                 }
@@ -133,7 +181,9 @@ pipeline {
                     : "✅ Candidate Image Build Successful: ${env.JOB_NAME} #${env.BUILD_NUMBER}"
                 def details = promoting
                     ? "<p>Verified candidate <strong>${params.PROMOTE_SOURCE_TAG}</strong> was promoted to <strong>${params.PRIMARY_TAG}</strong>.</p>"
-                    : "<p>Candidate image <strong>${params.PRIMARY_TAG}</strong> was built and pushed. PollSCM must complete its integration tests before this candidate is promoted.</p><p>Secondary Tag: ${params.PUSH_SECONDARY_TAG ? params.SECONDARY_TAG : 'N/A'}</p>"
+                    : params.ARCHIVE_TEST_IMAGE
+                        ? "<p>Test image <strong>${params.PRIMARY_TAG}</strong> was archived locally; it has not been pushed.</p>"
+                        : "<p>Image <strong>${params.PRIMARY_TAG}</strong> was built and pushed.</p><p>Secondary Tag: ${params.PUSH_SECONDARY_TAG ? params.SECONDARY_TAG : 'N/A'}</p>"
                 emailext (
                     to: "${env.RECIPIENTS}",
                     subject: subject,
@@ -156,7 +206,9 @@ pipeline {
                     : "❌ Candidate Image Build Failed: ${env.JOB_NAME} #${env.BUILD_NUMBER}"
                 def details = promoting
                     ? "<p>Failed to promote <strong>${params.PROMOTE_SOURCE_TAG}</strong> to <strong>${params.PRIMARY_TAG}</strong>.</p>"
-                    : "<p>Failed to build or push candidate image <strong>${params.PRIMARY_TAG}</strong>.</p>"
+                    : params.ARCHIVE_TEST_IMAGE
+                        ? "<p>Failed to build or archive test image <strong>${params.PRIMARY_TAG}</strong>.</p>"
+                        : "<p>Failed to build or push image <strong>${params.PRIMARY_TAG}</strong>.</p>"
                 emailext (
                     to: "${env.RECIPIENTS}",
                     subject: subject,

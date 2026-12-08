@@ -43,7 +43,8 @@ abstract class PollTestPipeline extends Script {
             ? (values.PROMOTE_SOURCE_TAG ? 'promote' : 'build')
             : values.ACTION
         binding.calls << [cloud: cloud, operation: operation, values: values]
-        [result: binding.failures.contains("${cloud}:${operation}".toString()) ? 'FAILURE' : 'SUCCESS']
+        [result: binding.failures.contains("${cloud}:${operation}".toString()) ? 'FAILURE' : 'SUCCESS',
+         number: cloud == 'AWS' ? 101 : 202]
     }
 }
 
@@ -95,15 +96,19 @@ def runCase = { String file, String target, Set failures ->
         assert cloudCalls*.operation == expected
         def candidate = cloudCalls[0].values.PRIMARY_TAG
         assert candidate.startsWith('candidate-')
+        assert cloudCalls[0].values.ARCHIVE_TEST_IMAGE == true
         assert cloudCalls[0].values.PUSH_SECONDARY_TAG == false
         cloudCalls.findAll { it.operation in ['provision', 'destroy'] }.each {
             assert it.values.IMAGE_TAG == candidate
             assert it.values.BUILD_LOCAL_IMAGE == false
+            assert it.values.IMAGE_ARTIFACT_JOB == "hol-automation-build-${cloud.toLowerCase()}".toString()
+            assert it.values.IMAGE_ARTIFACT_BUILD == (cloud == 'AWS' ? '101' : '202')
             assert it.values["${cloud}_REGION".toString()] == (cloud == 'AWS' ? 'us-west-2' : 'westus2')
         }
         cloudCalls.findAll { it.operation == 'promote' }.each {
             assert it.values.PRIMARY_TAG == 'latest'
             assert it.values.PROMOTE_SOURCE_TAG == candidate
+            assert it.values.PROMOTE_SOURCE_BUILD == (cloud == 'AWS' ? '101' : '202')
         }
         def mailStatus = failures.find { it.startsWith("${cloud}:".toString()) }
         def displayCloud = cloud == 'AZURE' ? 'Azure' : cloud

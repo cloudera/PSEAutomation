@@ -226,7 +226,9 @@ If Terraform fails creating `cdp_datalake_azure_datalake` with `The value of the
 
 Workshop **provision** / **destroy** jobs: `Jenkinsfile.DeployHoL` and `Jenkinsfile.TestDeployHoL`.
 
-The PollSCM job builds a uniquely tagged registry candidate for each selected cloud, uses that image for provision and destroy, and promotes it to `latest` only after both succeed for that cloud. Clouds are evaluated independently; the overall job fails if any selected cloud fails. The AWS and Azure build jobs must load the updated `Jenkinsfile.Build` before PollSCM can use their `PROMOTE_SOURCE_TAG` parameter, and their agents need Docker Buildx for promotion.
+The PollSCM job builds and archives a local test image for each selected cloud without pushing a candidate tag. Provision and destroy load the exact archived image; only after both succeed does the build job load that same archive and push it as `latest`. Clouds are evaluated independently; the overall job fails if any selected cloud fails.
+
+Install the Jenkins Copy Artifact plugin and permit the deploy and build jobs to copy artifacts from the corresponding build jobs. Update and reload both clouds' build and deploy job definitions before enabling the updated PollSCM job; older definitions may still push candidate tags. Retain the build artifacts for the full duration of testing and promotion, and configure appropriate artifact retention and storage capacity for the image archives.
 
 * link:../../JENKINS-PIPELINES.adoc[Jenkins pipelines guide] — all jobs, parameters, stages, local image build (`BUILD_LOCAL_IMAGE`, `BUILD_IMAGE_TAG`), and CDP role assignment
 * Image build job: `Jenkinsfile.Build` (default branch `main`)

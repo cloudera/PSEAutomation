@@ -54,6 +54,8 @@
         string(name: 'DATALAKE_VERSION', defaultValue: '7.3.2', description: 'The Datalake runtime version to be used (e.g., 7.2.18)')
         choice(name: 'DELETE_WORKDIR', choices: ['false', 'true'], description: 'Choose whether to delete the work directory after the job completes')
         string(name: 'IMAGE_TAG', defaultValue: 'latest', description: 'Docker image tag to pull from registry when BUILD_LOCAL_IMAGE is false')
+        string(name: 'IMAGE_ARTIFACT_JOB', defaultValue: '', description: 'Build job containing an archived test image; leave empty to use normal image selection')
+        string(name: 'IMAGE_ARTIFACT_BUILD', defaultValue: '', description: 'Exact build number containing the archived test image')
         booleanParam(name: 'BUILD_LOCAL_IMAGE', defaultValue: false, description: 'Build image in this job from IMAGE_BUILD_BRANCH, tag with BUILD_IMAGE_TAG, and use it for provision/destroy (skips docker pull)')
         string(name: 'BUILD_IMAGE_TAG', defaultValue: 'testmain', description: 'Docker image tag for locally built image when BUILD_LOCAL_IMAGE is true (ignored when BUILD_LOCAL_IMAGE is false)')
         string(name: 'IMAGE_BUILD_BRANCH', defaultValue: 'main', description: 'Git branch to checkout and build when BUILD_LOCAL_IMAGE is true')
@@ -335,7 +337,7 @@ ENV_TAGS:${envTags}
         }*/
 
         stage('Build Local Docker Image') {
-            when { expression { return params.BUILD_LOCAL_IMAGE } }
+            when { expression { return params.BUILD_LOCAL_IMAGE && !params.IMAGE_ARTIFACT_JOB?.trim() && !params.IMAGE_ARTIFACT_BUILD?.trim() } }
             steps {
                 script {
                     def branch = params.IMAGE_BUILD_BRANCH?.trim()
@@ -372,8 +374,29 @@ ENV_TAGS:${envTags}
             }
         }
 
+        stage('Load Archived Test Image') {
+            when { expression { return params.IMAGE_ARTIFACT_JOB?.trim() || params.IMAGE_ARTIFACT_BUILD?.trim() } }
+            steps {
+                script {
+                    if (params.BUILD_LOCAL_IMAGE || !params.IMAGE_ARTIFACT_JOB?.trim() ||
+                        !(params.IMAGE_ARTIFACT_BUILD?.trim() ==~ /[1-9][0-9]*/) ||
+                        !(params.IMAGE_TAG?.trim() ==~ /[\w][\w.-]{0,127}/)) {
+                        error('An archived image requires IMAGE_ARTIFACT_JOB, a positive IMAGE_ARTIFACT_BUILD, a valid IMAGE_TAG, and BUILD_LOCAL_IMAGE=false.')
+                    }
+                    dir("image-artifact-${env.BUILD_NUMBER}") {
+                        try {
+                            copyArtifacts projectName: params.IMAGE_ARTIFACT_JOB.trim(), selector: specific(params.IMAGE_ARTIFACT_BUILD.trim()), filter: 'candidate-image.tar'
+                            sh "docker load -i candidate-image.tar && docker image inspect ${env.DOCKER_IMAGE} >/dev/null"
+                        } finally {
+                            deleteDir()
+                        }
+                    }
+                }
+            }
+        }
+
         stage('Pull Docker Image') {
-            when { expression { return !params.BUILD_LOCAL_IMAGE } }
+            when { expression { return !params.BUILD_LOCAL_IMAGE && !params.IMAGE_ARTIFACT_JOB?.trim() && !params.IMAGE_ARTIFACT_BUILD?.trim() } }
             steps {
                 sh 'echo "Stage :: Pull Docker Image"'
                 script {

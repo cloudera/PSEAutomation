@@ -209,6 +209,8 @@ Workshop **provision** / **destroy** jobs: `Jenkinsfile.DeployHoL` and `Jenkinsf
 * link:../../JENKINS-PIPELINES.adoc[Jenkins pipelines guide] — all jobs, parameters, stages, local image build (`BUILD_LOCAL_IMAGE`, `BUILD_IMAGE_TAG`), and CDP role assignment
 * Image build job: `Jenkinsfile.Build`
 
+PollSCM builds a local image archive for each selected cloud. Provision and destroy load the same archive, and only a successful pair is pushed as `latest`. The Jenkins Copy Artifact plugin, artifact-copy permissions, sufficient storage, and retention through promotion are required. Reload both clouds' build and deploy job definitions before enabling the updated PollSCM job; older definitions may still push candidate tags.
+
 == Further reading
 
 * link:../../../docs/oncloud/README.adoc[OnCloud documentation index]
