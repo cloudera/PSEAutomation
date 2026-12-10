@@ -61,6 +61,10 @@ hive-vw-tpcds-kit/
 # ================================
 *.jar
 
+# Allow TPC-DS Spark JARs
+!spark-tpcds-kit/datagen/*.jar
+!spark-tpcds-kit/query-execution/*.jar
+
 # ================================
 # Temp / system files
 # ================================
