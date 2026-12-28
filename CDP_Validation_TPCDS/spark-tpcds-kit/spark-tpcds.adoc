@@ -7,7 +7,10 @@
 
 [NOTE]
 ====
-*Data Generation:* Spark TPC-DS uses its own data generation pipeline (`spark-tpcds-datagen`). Unlike Impala and Trino, which can reuse Hive-generated data, Spark generates data independently into HDFS via a dedicated Spark job.
+*Two ways to supply data:*
+
+* *Standalone datagen* (sections below, through <<run-queries>>): Spark generates its own TPC-DS data with `spark-tpcds-datagen` and runs queries through `spark-query-executor`. This needs both JARs in HDFS and the `dsdgen` tools on every worker.
+* *Existing Impala Parquet tables* (<<no-standalone>>): if Hive/Impala has already loaded this scale into `cdp_impala_tpcds_parquet_scale_<SCALE>`, Spark reads those Parquet files directly. No second copy of the data, and no download of the Spark datagen or query-executor JARs. Use this for apples-to-apples runs across engines, and on clusters that cannot fetch those JARs.
 ====
 
 Reference: https://community.cloudera.com/t5/Community-Articles/TPC-DS-on-Cloudera/ta-p/403635
@@ -15,16 +18,19 @@ Reference: https://community.cloudera.com/t5/Community-Articles/TPC-DS-on-Cloude
 toc::[]
 
 == Global Configuration
-Define these variables once at the start of your session. They are used across multiple steps in this guide.
+`NAMENODE_HOST`, `NAMENODE_PORT`, and the Spark pool are read from `../automation/cluster.env` (filled in from the main readme). Source it so the standalone `spark3-submit` commands below see `NAMENODE_HOST`. `spark_query_runner.sh` loads that file itself.
 
 [source,bash]
 ----
-# Cluster and Versioning
-export NAMENODE_HOST="pvcbase-master.cldrsetup.local"
+set -a
+source ../automation/cluster.env
+set +a
+
+# Standalone datagen JARs only. The Impala-Parquet path does not use these.
 export SPARK_DATAGEN_VERSION="3.2.0.2.12"
 export QUERY_EXEC_VERSION="3.4.1-1.0"
 
-# Data Scale (Defaulting to 10G)
+# Same scale you used for Hive and Impala.
 export SCALE_FACTOR="10"
 ----
 
@@ -84,6 +90,8 @@ done
 ----
 
 == Generate TPC-DS Data via Spark
+Standalone datagen only. Skip this step, and skip the JAR upload and worker-tool distribution above, when you are running against existing Impala Parquet tables (<<no-standalone>>).
+
 `kinit` as the `hive` user before submitting the Spark job.
 
 [source,bash]
@@ -109,7 +117,10 @@ spark3-submit \
   --toolsDir /tmp/tools
 ----
 
+[[run-queries]]
 == Run TPC-DS Queries
+
+These two options use `spark-query-executor` against the database created by standalone datagen. To run the same Spark SQL on Impala's Parquet tables instead, use <<no-standalone>>.
 
 === Option A — Run a Subset of Queries (Testing)
 [source,bash]
@@ -203,7 +214,118 @@ spark3-submit \
   -q query97 -q query98 -q query99
 ----
 
+[[no-standalone]]
+== Run Against Existing Impala Parquet Tables (No Standalone Datagen)
+
+Use this after Impala has loaded `cdp_impala_tpcds_parquet_scale_<SCALE>` (`impala-parquet.sql` and `impala-insert.sql`). No datagen JAR, no query-executor JAR, and no copy of `dsdgen` to the workers.
+
+From `spark-tpcds-kit/`, `spark_query_runner.sh` submits `run_spark_tpcds.py`. That script reads the Parquet under the Hive warehouse (managed, then external) and runs `queries/`. Each run writes a CSV on the gateway.
+
+[NOTE]
+====
+`queries/query30.sql` selects `c_last_review_date`. Impala stores that column as `c_last_review_date_sk`. The runner copies it onto the `customer` view so query 30 runs.
+====
+
+=== What to set
+
+Set these in `automation/cluster.env`, or export them before you launch. An exported value wins over the file.
+
+Set these for your cluster:
+
+[cols="1,2,2", options="header"]
+|===
+| Variable | Default | Set it to
+
+| `NAMENODE_HOST`
+| empty until you set it
+| Your namenode hostname
+
+| `NAMENODE_PORT`
+| `8020`
+| Your namenode port, if it is not 8020
+
+| `HIVE_KT`
+| first HiveServer2 keytab under `/var/run/cloudera-scm-agent/process/`
+| Path to a readable hive keytab, if that lookup does not find one
+
+| `HIVE_PRINC`
+| `hive/` principal inside `HIVE_KT`
+| The principal, if the keytab has more than one
+|===
+
+Size the Spark pool for your workers. Keep `EXECUTOR_CORES` at 4. On each worker, give Spark about half the vCPUs and divide by 4 to get the executors on that worker. `NUM_EXECUTORS` is that number times the worker count. The driver runs on the gateway, so `DRIVER_MEMORY` stays 8G. If YARN advertises fewer vcores or less memory than the physical node, size from the YARN figures.
+
+[cols="1,2,3", options="header"]
+|===
+| Variable | 4 workers, 64 vCPU, 512 GB (script default) | 3 workers, 32 vCPU, 128 GB
+
+| `NUM_EXECUTORS`
+| 10 per worker × 4 = *40*
+| 4 per worker × 3 = *12*
+
+| `EXECUTOR_CORES`
+| 4
+| 4
+
+| `EXECUTOR_MEMORY`
+| *16G* (about 200G of 512 GB per node)
+| *8G* (16G containers would fill a 128 GB node)
+
+| `DRIVER_MEMORY` / `DRIVER_OVERHEAD`
+| 8G / 2G
+| 8G / 2G
+|===
+
+Leave `EXEC_OVERHEAD` and `SHUFFLE_PARTS` empty in `cluster.env`. The script uses 4G and 200 below scale 5000, and 6G and 800 at scale 5000 and above. On the 3-worker example, set `SHUFFLE_PARTS=240` for a scale of 5000 or more (12 executors × 4 cores × 5).
+
+You only need these when the default path or database name is wrong:
+
+[cols="1,2,2", options="header"]
+|===
+| Variable | Default | Set it to
+
+| `DB_NAME`
+| `cdp_impala_tpcds_parquet_scale_<SCALE>`
+| Another database that holds the same Parquet tables
+
+| `OUT_DIR`
+| `/tmp/spark_tpcds_results`
+| Where the CSV files should be written
+
+| `QUERY_DIR`
+| `queries/` next to the script
+| Another directory of `query*.sql` files
+|===
+
+=== Run
+
+From `spark-tpcds-kit/`, after `cluster.env` has `NAMENODE_HOST` and the pool you chose above:
+
+[source,bash]
+----
+# One run at the same scale as Hive and Impala. CSV: /tmp/spark_tpcds_results/spark_sf<SCALE>_run1.csv
+./spark_query_runner.sh ${SCALE_FACTOR} 1
+
+# Three runs of every query at scale 5000. CSVs: spark_sf5000_run1.csv, run2, run3
+./spark_query_runner.sh 5000 "1 2 3"
+
+# One run, three queries
+./spark_query_runner.sh ${SCALE_FACTOR} 1 "query32,query79,query90"
+----
+
+The script runs `kinit` from `HIVE_KT` before each run. Results land in `OUT_DIR`.
+
+[source,bash]
+----
+RESULT=/tmp/spark_tpcds_results/spark_sf5000_run1.csv
+(head -1 "$RESULT"; tail -n +2 "$RESULT" | sort -t, -k1,1V)
+----
+
+Columns are `query_id`, `query_file`, `secs_elapsed`, `status`, `rows_returned`, `error`. A failed query is recorded and the run continues.
+
 == Collect and View Query Metrics
+
+This section is for the standalone `spark-query-executor` runs above. The no-standalone runner already writes a local CSV; use the view command in <<no-standalone>> for that path.
 
 === Download and Parse Metrics
 [source,bash]
@@ -312,8 +434,9 @@ DB_NAME="dex_tpcds_sf100_withdecimal_withdate_withnulls"
 | Step | Action | Purpose
 | 1 | `hdfs dfs -put` | Stage JARs and queries in HDFS
 | 2 | `scp tools` | Distribute binaries to worker nodes
-| 3 | `spark3-submit` (DataGen) | Generate raw data in HDFS
-| 4 | `spark3-submit` (Executor) | Run benchmark queries
-| 5 | `python3 collect...` | Aggregate execution times
+| 3 | `spark3-submit` (DataGen) | Generate raw data in HDFS (standalone path only)
+| 4 | `spark3-submit` (Executor) | Run benchmark queries (standalone path only)
+| 4b | `spark_query_runner.sh` | Run Spark SQL on existing Impala Parquet. Replaces steps 1–4 when data is already loaded
+| 5 | `python3 collect...` | Aggregate execution times (standalone path)
 | 6 | `cde job run` | (Optional) Execute via CDE CLI
 |===

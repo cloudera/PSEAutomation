@@ -34,6 +34,9 @@ The suite is organized by engine. Each folder is self-contained and includes the
 
 | link:resources[resources]
 | Supporting images and assets referenced in the documentation.
+
+| link:automation/cluster.env[automation/cluster.env]
+| Hosts, Kerberos realm, truststore, and the Spark pool for Hive, Impala, and Spark. The kits read this file. `automation/lib/cluster_env.sh` is a helper they load. Do not run it.
 |===
 
 == Prerequisites
@@ -51,47 +54,105 @@ If you need to run at a higher scale, that is fine, but be aware you may need to
 
 == How to Run the Tests
 
-=== Review configuration before generating data or running queries
+Hive, Impala, and Spark read link:automation/cluster.env[automation/cluster.env]. Fill that file in, then run each engine yourself from its own guide. There is no command that runs the whole suite. `automation/lib/cluster_env.sh` is loaded by those scripts. Do not run it.
 
-There is no suite-wide `.env`. Engine guides set shell variables and/or edit the actual scripts below. Run the following `vi` commands from the repository root against your working copies; do not run benchmark scripts as a configuration test.
+Trino and Terasuite are separate. Trino settings stay in the Trino scripts. Terasuite settings stay in `Terasuite/parameters.sh`.
 
-[cols="1,2,3",options="header"]
+=== 1. Fill in the cluster file
+
+From the repository root:
+
+[source,bash]
+----
+vi automation/cluster.env
+----
+
+In `vi`, press `i` to edit, then `Esc`, `:wq`, Enter to save (`:q!` discards edits). Keep `TRUSTSTORE_PASS` out of Git, logs, and editor backups.
+
+[cols="1,2",options="header"]
 |===
-| Workflow | Actual edit command | Checklist
-| Terasuite
-| `vi CDP_Validation_TPCDS/Terasuite/parameters.sh`
-| Verify `DATA_VOL`, `OUTPUT_DIR_PREFIX`, `REPLICATION`, `BLOCK_SIZE`, `MAP_CPU`, `REDUCE_CPU`, `MAP_MEMORY`, `REDUCE_MEMORY`, `NUM_MAPPERS`, `NUM_REDUCERS`. `S3A_PREFIX` is optional for object storage; otherwise HDFS paths are used. Match volume/output labels and available capacity.
-| Hive (Base or Data Services)
-| `vi CDP_Validation_TPCDS/hive-tpcds-kit/tpcds-gen.sh` +
-`vi CDP_Validation_TPCDS/hive-tpcds-kit/tpcds-setup.sh` +
-`vi CDP_Validation_TPCDS/hive-tpcds-kit/util_internalRunQuery.sh`
-| Review `HIVE` in each script that uses it; set the endpoint, database interpolation, transport/HTTP path, Kerberos principal/realm and TLS truststore for your Base or Virtual Warehouse connection using the engine guide. Replace old host/realm/truststore values rather than reusing embedded examples. Verify `SCALE_FACTOR`, `ZK_HOSTS`/`VW_HOST`, `REALM`, and `TRUSTSTORE_PASS` in the guide's shell commands before substitution.
-| Impala (Base or Data Services)
-| `vi CDP_Validation_TPCDS/impala-tpcds-kit/util_internalRunQuery_impala.sh`
-| Review the `impala-shell` command's endpoint (`-i`), protocol, TLS and Kerberos options. Guide variables `IMPALA_HOST` (Base) or `IMPALA_COORD` / `ECS_ENV` (Data Services) are shell substitution inputs, not env-file keys. Verify `SCALE_FACTOR`/format for the selected dataset.
+| Engine | What to set
+
+| Hive, base cluster
+| `CLUSTER_PROFILE=base`, `ZK_HOSTS`, `REALM`, `TRUSTSTORE`, `TRUSTSTORE_PASS`
+
+| Hive, virtual warehouse
+| `CLUSTER_PROFILE=vw`, `HIVE_VW_HOST`, `HIVE_VW_PRINCIPAL`, `REALM`, `TRUSTSTORE`, `TRUSTSTORE_PASS`
+
+| Impala, base cluster
+| `IMPALA_HOST` (and `IMPALA_PORT` if it is not 21050)
+
+| Impala, virtual warehouse
+| `CLUSTER_PROFILE=vw`, `IMPALA_COORD`, `ECS_ENV`
+
+| Spark, on the Impala Parquet tables
+| `NAMENODE_HOST`. Optionally `NUM_EXECUTORS`, `EXECUTOR_CORES`, `EXECUTOR_MEMORY`, `DRIVER_MEMORY`. Empty pool values keep the script defaults (40 executors, 4 cores, 16G, 8G driver).
+
 | Trino
-| `vi CDP_Validation_TPCDS/trino-tpcds-kit/query_runner_trino.sh` +
-`vi CDP_Validation_TPCDS/trino-tpcds-kit/util_internalRunQuery_trino.sh`
-| Verify `TRINO_URL`, `DATABASE`, `START`, `END`, `REPEAT`, and the helper's `--user` argument. Supply `TRINO_PASSWORD` only in the private current session; check the runner's `SCALE`/`FORMAT` arguments against the Hive-generated schema.
-| Spark
-| link:spark-tpcds-kit/spark-tpcds.adoc[Guide shell commands, not an env file]
-| Verify `NAMENODE_HOST`, `SPARK_DATAGEN_VERSION`, `QUERY_EXEC_VERSION`, `SCALE_FACTOR`, `DB_NAME`, Kerberos realm, HDFS artifact/query paths, queue, executor/driver resources. This documented flow passes settings to `spark3-submit`; it does not load the kit's `config.yaml` automatically.
+| Not this file. Edit `trino-tpcds-kit/query_runner_trino.sh` and `util_internalRunQuery_trino.sh`. Set `TRINO_PASSWORD` only in the current shell.
+
+| Terasuite
+| Not this file. Edit `Terasuite/parameters.sh` (`DATA_VOL`, `OUTPUT_DIR_PREFIX`, memory, and mapper counts).
 |===
 
-In `vi`, press `i` to edit, then `Esc`, `:wq`, Enter to save/quit (`:q!` discards edits). Keep populated JDBC credentials/truststore passwords out of Git, logs, and editor backups. Do not type real passwords into saved history. For Trino in Bash, use `read -r -s -p 'Trino password: ' TRINO_PASSWORD; printf '\n'; export TRINO_PASSWORD` instead of a password literal, then unset it when finished.
+A value exported in the shell overrides the same name in `cluster.env`.
 
-Follow each engine guide's prerequisites/authentication and connection checks before data generation, loading, query execution, then report collection. No suite-wide dry-run is provided. `bash -n` on edited shell scripts checks syntax only without executing them; do not source `parameters.sh` or other untrusted scripts as a validator. Never edit generated query SQL, datasets, CSV result sheets, ZIPs or logs to configure a run; change the source scripts/guide command parameters. Benchmark runs can create/overwrite data and reports.
+=== 2. Hive: build the tools, generate data, then query
 
-=== Execution sequence
+Do this from `hive-tpcds-kit/`, in this order. The build can fail on its own. Fix that before generating data. On a server without internet, see `hive-tpcds-kit/tpcds-offline-build-troubleshooting.pdf`.
 
-1. Pick the engine(s) you want to validate and open the corresponding kit folder from the table above.
-2. Follow the instructions inside that folder to:
-   .. Generate the TPC-DS dataset at your chosen scale factor.
-   .. Load/register the data with the target engine.
-   .. Run the TPC-DS query set.
-   .. Generate the result sheet for that run.
-3. (Optional) Run the link:Terasuite[Terasuite] tests (Teragen / Terasort / Teravalidate) to benchmark baseline cluster I/O and sort performance.
-4. Collect the result sheets generated by each test along with any additional metrics requested by your Cloudera partner team.
+[source,bash]
+----
+./tpcds-build.sh
+sh tpcds-gen.sh --scale 10 --dir /tmp/TPC-DS/Hive
+sh tpcds-setup.sh --scale 10 --dir /tmp/TPC-DS/Hive --format parquet
+sh query_runner.sh 10 parquet
+----
+
+Replace `10` with your scale factor, and `parquet` with `orc` when that is the format you want. The full build notes, Kerberos login, and log files are in link:hive-tpcds-kit/hive-tpcds.adoc[hive-tpcds.adoc]. `tpcds-gen.sh` and `tpcds-setup.sh` read the Hive URL from `cluster.env`.
+
+=== 3. Impala: load the Hive data, then query
+
+Impala reuses the Hive text data. Run this only after step 2 has finished. From `impala-tpcds-kit/`, follow link:impala-tpcds-kit/impala-tpcds.adoc[impala-tpcds.adoc]: external tables, Parquet tables, insert, `COMPUTE STATS`, then
+
+[source,bash]
+----
+sh query_runner.sh 10 parquet
+----
+
+`util_internalRunQuery_impala.sh` reads the Impala host from `cluster.env`.
+
+=== 4. Spark
+
+Two choices. Use one of them.
+
+* *Same Parquet tables as Impala.* After step 3, from `spark-tpcds-kit/`:
++
+[source,bash]
+----
+./spark_query_runner.sh 10 1
+----
++
+The script reads `NAMENODE_HOST` and the executor settings from `cluster.env`. Sizing examples are in link:spark-tpcds-kit/spark-tpcds.adoc[spark-tpcds.adoc].
+
+* *Spark's own data generation.* Follow the standalone datagen section in the same Spark guide. That path uses the Spark datagen and query-executor JARs and does not read the Impala tables.
+
+=== 5. Trino and Terasuite
+
+Trino runs against the Hive database. Follow link:trino-tpcds-kit/trino-tpcds.adoc[trino-tpcds.adoc]. Supply the LDAP password only in the current shell:
+
+[source,bash]
+----
+read -r -s -p 'Trino password: ' TRINO_PASSWORD; printf '\n'; export TRINO_PASSWORD
+----
+
+Terasuite is optional and independent of TPC-DS. Follow link:Terasuite/terasuite.adoc[terasuite.adoc] after editing `Terasuite/parameters.sh`.
+
+=== 6. Collect results
+
+Each engine writes its own result sheet (Hive and Impala CSVs in the kit directory, Spark CSVs under `/tmp/spark_tpcds_results/` unless `OUT_DIR` is set). Keep those sheets, plus any extra metrics your Cloudera partner team asked for.
+
+`bash -n` on an edited shell script checks syntax only. It does not run the benchmark. Do not source `parameters.sh` or `cluster.env` as a test. Never edit generated query SQL, datasets, CSV result sheets, ZIPs, or logs to configure a run. Benchmark runs can create and overwrite data and reports.
 
 == Support
 
