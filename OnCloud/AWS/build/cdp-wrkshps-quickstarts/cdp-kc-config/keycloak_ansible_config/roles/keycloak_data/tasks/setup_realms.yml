@@ -5,7 +5,7 @@
       - "{{ keycloak__realms_to_create }}"
 
 - name: Create Keycloak realm
-  community.general.keycloak_realm:
+  middleware_automation.keycloak.keycloak_realm:
     state: present
     id: "{{ item.realm_name }}"
     realm: "{{ item.realm_name }}"

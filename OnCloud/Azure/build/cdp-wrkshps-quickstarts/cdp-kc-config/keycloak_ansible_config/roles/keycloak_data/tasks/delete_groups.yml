@@ -5,7 +5,7 @@
       - "{{ keycloak__groups_to_delete }}"
 
 - name: Delete Keycloak group
-  community.general.keycloak_group:
+  middleware_automation.keycloak.keycloak_group:
     state: absent
     name: "{{ item.group_name }}"
     realm: "{{ item.realm_name }}"

@@ -2,6 +2,8 @@
 collections:
   - name: community.general
     version: "9.5.0"
+  - name: middleware_automation.keycloak
+    version: "3.2.0"
   - name: community.aws
     version: ">=1.2.0"
   - name: cloud.common
