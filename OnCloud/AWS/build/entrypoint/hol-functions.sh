@@ -1441,7 +1441,8 @@ update_cdp_user_group() {
 # get-environment-user-sync-state still shows UP_TO_DATE / COMPLETED for a different operation.
 # Poll the id from the conflict body. Tunables: HOL_CDP_USER_SYNC_MAX_ATTEMPTS (12),
 # HOL_CDP_USER_SYNC_RETRY_SLEEP_SEC (30), HOL_CDP_USER_SYNC_STALE_CONFLICT_SLEEP_SEC (5),
-# HOL_CDP_USER_SYNC_WAIT_SEC (600), HOL_CDP_USER_SYNC_POLL_SEC (15).
+# HOL_CDP_USER_SYNC_WAIT_SEC (600), HOL_CDP_USER_SYNC_POLL_SEC (15),
+# HOL_CDP_USER_SYNC_UNKNOWN_GRACE_SEC (60), HOL_CDP_USER_SYNC_HEARTBEAT_SEC (60).
 # HOL_CDP_USER_SYNC_DEBUG=1 prints the full CDP error, HTTP request id, and status snapshot.
 hol_cdp_user_sync_conflict() {
    local msg="$1"
@@ -1630,7 +1631,9 @@ hol_cdp_wait_for_user_sync_operation() {
    local max_wait_sec="${2:-${HOL_CDP_USER_SYNC_WAIT_SEC:-600}}"
    local env_name="${3:-}"
    local poll_sec="${HOL_CDP_USER_SYNC_POLL_SEC:-15}"
-   local elapsed=0 live=0
+   local unknown_grace_sec="${HOL_CDP_USER_SYNC_UNKNOWN_GRACE_SEC:-60}"
+   local heartbeat_sec="${HOL_CDP_USER_SYNC_HEARTBEAT_SEC:-60}"
+   local elapsed=0 live=0 unknown_sec=0
 
    if [[ -n "$env_name" ]]; then
       op_id=$(hol_cdp_normalize_user_sync_operation_id "$op_id" "$env_name" || printf '%s' "$op_id")
@@ -1641,6 +1644,20 @@ hol_cdp_wait_for_user_sync_operation() {
       hol_cdp_user_sync_operation_liveness "$op_id" || live=$?
       if [[ $live -eq 1 ]]; then
          return 0
+      fi
+      if [[ $live -eq 2 ]]; then
+         # sync-status cannot read this id (e.g. bare uuid); stop waiting once the environment itself reports no sync running.
+         if [[ -n "$env_name" && $unknown_sec -ge $unknown_grace_sec ]] \
+            && ! hol_cdp_environment_user_sync_in_progress "$env_name"; then
+            hol_info "sync-status has no result for ${op_id} and environment '${env_name}' reports no user sync in progress — continuing"
+            return 0
+         fi
+         unknown_sec=$((unknown_sec + poll_sec))
+      else
+         unknown_sec=0
+      fi
+      if [[ $elapsed -gt 0 && $heartbeat_sec -gt 0 && $((elapsed % heartbeat_sec)) -lt $poll_sec ]]; then
+         hol_info "Still waiting for user sync ${op_id} (${elapsed}s/${max_wait_sec}s, sync-status $([[ $live -eq 0 ]] && echo running || echo unknown))"
       fi
       sleep "$poll_sec"
       elapsed=$((elapsed + poll_sec))
