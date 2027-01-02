@@ -536,7 +536,8 @@ ENV_TAGS:${envTags}
                 if (params.ACTION == 'provision') {
                     sh """
                         if [ -f "\$CONFIG_FILE" ]; then cp -p "\$CONFIG_FILE" "\$WORKSPACE/configfile"; fi
-                        cd "\$CONFIG_DIR" && sudo cp -p ${env.WORKSHOP_NAME_LOWER}.txt .${env.WORKSHOP_NAME_LOWER}/${env.WORKSHOP_NAME_LOWER}-keypair.pem "\$WORKSPACE" 2>/dev/null || true
+                        cd "\$CONFIG_DIR" && sudo cp ${env.WORKSHOP_NAME_LOWER}.txt .${env.WORKSHOP_NAME_LOWER}/${env.WORKSHOP_NAME_LOWER}-keypair.pem "\$WORKSPACE" 2>/dev/null || true
+                        sudo chown "\$(id -u):\$(id -g)" "\$WORKSPACE/${env.WORKSHOP_NAME_LOWER}.txt" "\$WORKSPACE/${env.WORKSHOP_NAME_LOWER}-keypair.pem" 2>/dev/null || true
                     """
                 }
                 archiveArtifacts artifacts: "${env.WORKSHOP_NAME_LOWER}.txt,configfile", allowEmptyArchive: true
@@ -665,7 +666,8 @@ ENV_TAGS:${envTags}
                 if (params.ACTION == 'provision') {
                     sh """
                         if [ -f "\$CONFIG_FILE" ]; then cp -p "\$CONFIG_FILE" "\$WORKSPACE/configfile"; fi
-                        cd "\$CONFIG_DIR" && sudo cp -p ${env.WORKSHOP_NAME_LOWER}.txt .${env.WORKSHOP_NAME_LOWER}/${env.WORKSHOP_NAME_LOWER}-keypair.pem "\$WORKSPACE" 2>/dev/null || true
+                        cd "\$CONFIG_DIR" && sudo cp ${env.WORKSHOP_NAME_LOWER}.txt .${env.WORKSHOP_NAME_LOWER}/${env.WORKSHOP_NAME_LOWER}-keypair.pem "\$WORKSPACE" 2>/dev/null || true
+                        sudo chown "\$(id -u):\$(id -g)" "\$WORKSPACE/${env.WORKSHOP_NAME_LOWER}.txt" "\$WORKSPACE/${env.WORKSHOP_NAME_LOWER}-keypair.pem" 2>/dev/null || true
                     """
                 }
                 archiveArtifacts artifacts: "${env.WORKSHOP_NAME_LOWER}.txt,configfile", allowEmptyArchive: true
